@@ -1,0 +1,51 @@
+version: "3.9"
+
+services:
+  db:
+    image: postgres:16
+    container_name: heartbeat_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: heartbeat
+      POSTGRES_USER: heartbeat_user
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U heartbeat_user -d heartbeat"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build: .
+    container_name: heartbeat_api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://heartbeat_user:${DB_PASSWORD}@db:5432/heartbeat
+      SECRET_KEY: ${SECRET_KEY}
+      MAX_VIDEO_SIZE_MB: 15
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+    volumes:
+      - ./data/videos:/app/data/videos
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+
+  nginx:
+    image: nginx:alpine
+    container_name: heartbeat_nginx
+    restart: unless-stopped
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:
